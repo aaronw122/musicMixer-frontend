@@ -10,8 +10,6 @@ type Props = {
 };
 
 const VINYL_COLORS = ['#8f2d38', '#2d728f', '#7c6a0a', '#5f4b8b', '#32746d', '#b75d24'];
-const YOUTUBE_URL_RE =
-  /^https?:\/\/(www\.|m\.|music\.)?youtu(be\.com\/watch\?v=|\.be\/)[A-Za-z0-9_-]+/;
 
 function vinylColor(id: string): string {
   const idx = Array.from(id).reduce((sum, c) => sum + c.charCodeAt(0), 0);
@@ -19,7 +17,7 @@ function vinylColor(id: string): string {
 }
 
 export function SongPickerModal({ open, onClose, onConfirm }: Props) {
-  const { records, isLoading, error, addRecord } = useShelf();
+  const { records, isLoading, error } = useShelf();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [vocalsRecord, setVocalsRecord] = useState<ShelfRecord | null>(null);
@@ -29,13 +27,6 @@ export function SongPickerModal({ open, onClose, onConfirm }: Props) {
   // Ref for focus management
   const modalRef = useRef<HTMLDivElement>(null);
   useModalKeyboardBehavior({ open, modalRef, onClose });
-
-  // "Add from YouTube" inline form
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [addUrl, setAddUrl] = useState('');
-  const [isAdding, setIsAdding] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
-  const [newRecordId, setNewRecordId] = useState<string | null>(null);
 
   // Reset all internal state when the modal closes
   useEffect(() => {
@@ -47,10 +38,6 @@ export function SongPickerModal({ open, onClose, onConfirm }: Props) {
       setVocalsRecord(null);
       setPendingPick(null);
       setTransitioning(false);
-      setShowAddForm(false);
-      setAddUrl('');
-      setAddError(null);
-      setNewRecordId(null);
     }
     return () => { document.body.style.overflow = ''; };
   }, [open]);
@@ -80,28 +67,6 @@ export function SongPickerModal({ open, onClose, onConfirm }: Props) {
         setVocalsRecord(null);
         setPendingPick(null);
       }
-    }
-  }
-
-  async function handleAddDone() {
-    const trimmed = addUrl.trim();
-    if (!YOUTUBE_URL_RE.test(trimmed)) {
-      setAddError('Paste a valid YouTube URL');
-      return;
-    }
-    setIsAdding(true);
-    setAddError(null);
-    try {
-      const record = await addRecord(trimmed);
-      setShowAddForm(false);
-      setAddUrl('');
-      setPendingPick(record);
-      setNewRecordId(record.id);
-      setTimeout(() => setNewRecordId(null), 600);
-    } catch (err) {
-      setAddError(err instanceof Error ? err.message : 'Could not add record');
-    } finally {
-      setIsAdding(false);
     }
   }
 
@@ -149,7 +114,7 @@ export function SongPickerModal({ open, onClose, onConfirm }: Props) {
             <div className="picker-status">Loading\u2026</div>
           )}
 
-          {error && !showAddForm && (
+          {error && (
             <div className="picker-status picker-error">{error}</div>
           )}
 
@@ -157,12 +122,11 @@ export function SongPickerModal({ open, onClose, onConfirm }: Props) {
             records.map(record => {
               const isSelected = pendingPick?.id === record.id;
               const isUsed = step === 2 && vocalsRecord?.id === record.id;
-              const isNew = record.id === newRecordId;
               const color = vinylColor(record.id);
               return (
                 <div
                   key={record.id}
-                  className={`picker-card${isSelected ? ' selected' : ''}${isUsed ? ' disabled' : ''}${isNew ? ' fade-in' : ''}`}
+                  className={`picker-card${isSelected ? ' selected' : ''}${isUsed ? ' disabled' : ''}`}
                   onClick={() => !isUsed && setPendingPick(record)}
                 >
                   <div className="picker-vinyl">
@@ -216,54 +180,9 @@ export function SongPickerModal({ open, onClose, onConfirm }: Props) {
             })}
         </div>
 
-        {/* Add from YouTube inline form */}
-        {showAddForm && (
-          <div className="add-yt-form">
-            <input
-              type="url"
-              className="add-yt-input"
-              placeholder="Paste a YouTube URL\u2026"
-              value={addUrl}
-              onChange={e => { setAddUrl(e.target.value); setAddError(null); }}
-              disabled={isAdding}
-              autoFocus
-              onKeyDown={e => { if (e.key === 'Enter' && addUrl.trim()) handleAddDone(); }}
-            />
-            {addError && <p className="add-yt-error">{addError}</p>}
-            <div className="add-yt-actions">
-              <button
-                type="button"
-                className="add-yt-cancel"
-                onClick={() => { setShowAddForm(false); setAddUrl(''); setAddError(null); }}
-                disabled={isAdding}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="add-yt-done"
-                onClick={handleAddDone}
-                disabled={isAdding || !addUrl.trim()}
-              >
-                {isAdding ? 'Adding\u2026' : 'Done'}
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* Footer */}
         <div className="modal-footer">
-          <div className="footer-add">
-            {!showAddForm && (
-              <button
-                type="button"
-                className="add-yt-link"
-                onClick={() => setShowAddForm(true)}
-              >
-                + Add from YouTube
-              </button>
-            )}
-          </div>
+          <div className="footer-add" />
           <div>
             {step === 2 && (
               <button className="back-step-btn" onClick={handleBack}>
