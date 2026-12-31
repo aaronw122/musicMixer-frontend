@@ -50,6 +50,19 @@ type RetryOptions = {
   autoRetryAttempt?: number;
 };
 
+// Mirrors backend _STEP_PROGRESS_CEILING: client creep must stay inside the
+// current step's range so the next real event doesn't land below the bar.
+const STEP_PROGRESS_CEILING: Record<string, number> = {
+  downloading: 0.10,
+  separating: 0.39,
+  analyzing: 0.57,
+  interpreting: 0.62,
+  processing: 0.92,
+  rendering: 0.98,
+};
+// Fraction of the remaining gap closed per tick: ~8s half-life at 250ms ticks.
+const CREEP_PER_TICK = 0.0214;
+
 function pageReducer(state: PagePhase, action: AppAction): PagePhase {
   switch (action.type) {
     case 'START_PROCESSING':
@@ -63,7 +76,24 @@ function pageReducer(state: PagePhase, action: AppAction): PagePhase {
         return { kind: 'processing', progress: action.event };
       }
       if (state.kind !== 'processing') return state;
-      return { ...state, progress: action.event };
+      return {
+        ...state,
+        progress: {
+          ...action.event,
+          progress: Math.max(state.progress.progress, action.event.progress),
+        },
+      };
+
+    case 'PROGRESS_TICK': {
+      if (state.kind !== 'processing') return state;
+      const ceiling = STEP_PROGRESS_CEILING[state.progress.step];
+      const current = state.progress.progress;
+      if (ceiling === undefined || current >= ceiling) return state;
+      return {
+        ...state,
+        progress: { ...state.progress, progress: current + (ceiling - current) * CREEP_PER_TICK },
+      };
+    }
 
     case 'REMIX_READY':
       if (state.kind !== 'processing' && state.kind !== 'loading') return state;
