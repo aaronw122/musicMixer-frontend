@@ -14,6 +14,7 @@ const TIMEOUT_BY_STEP: Record<string, number> = {
   processing_started: 120_000,
 };
 const DEFAULT_TIMEOUT = 120_000;
+const TICK_INTERVAL_MS = 250;
 
 export function useRemixProgress(
   sessionId: string | null,
@@ -24,12 +25,19 @@ export function useRemixProgress(
   const delayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const errorCountRef = useRef(0);
   const currentStepRef = useRef<string>('separating');
-  // Track the highest progress value seen so the bar never goes backward
-  // (e.g. YouTube flow: download reaches 0.45, then pipeline restarts at 0.10)
-  const maxProgressRef = useRef(0);
 
   useEffect(() => {
     if (!sessionId) return;
+
+    let tickInterval: number | undefined;
+    const startTicking = () => {
+      if (tickInterval !== undefined) return;
+      tickInterval = window.setInterval(() => dispatch({ type: 'PROGRESS_TICK' }), TICK_INTERVAL_MS);
+    };
+    const stopTicking = () => {
+      window.clearInterval(tickInterval);
+      tickInterval = undefined;
+    };
 
     const resetTimeout = () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -54,6 +62,7 @@ export function useRemixProgress(
                 keyWarning: status.last_event?.keyWarning,
               });
             }, 800);
+            stopTicking();
             eventSourceRef.current?.close();
             return;
           }
@@ -79,6 +88,7 @@ export function useRemixProgress(
           message: 'Processing is taking longer than expected. Please try again.',
           source: 'timeout',
         });
+        stopTicking();
         eventSourceRef.current?.close();
       }, ms);
     };
@@ -86,7 +96,8 @@ export function useRemixProgress(
     const es = connectProgress(sessionId);
     eventSourceRef.current = es;
     errorCountRef.current = 0;
-    maxProgressRef.current = 0;
+
+    es.onopen = startTicking;
 
     es.onmessage = (event) => {
       errorCountRef.current = 0; // Reset on any successful message
@@ -126,6 +137,7 @@ export function useRemixProgress(
               keyWarning: data.keyWarning,
             });
           }, 800);
+          stopTicking();
           es.close();
           return;
         }
@@ -138,20 +150,12 @@ export function useRemixProgress(
             errorClass: data.error_class,
             failedSong: data.failed_song,
           });
+          stopTicking();
           es.close();
           return;
         }
 
-        // Enforce monotonic progress: never let the bar go backward.
-        // This handles the YouTube flow where download progress (0.05-0.45)
-        // is followed by pipeline progress starting at 0.10.
-        const monotonicProgress = Math.max(maxProgressRef.current, data.progress);
-        maxProgressRef.current = monotonicProgress;
-
-        dispatch({
-          type: 'PROGRESS_EVENT',
-          event: { ...data, progress: monotonicProgress },
-        });
+        dispatch({ type: 'PROGRESS_EVENT', event: data });
       } catch {
         // Malformed event -- log and ignore
         console.warn('Malformed SSE event:', event.data);
@@ -159,6 +163,7 @@ export function useRemixProgress(
     };
 
     es.onerror = async () => {
+      stopTicking();
       errorCountRef.current++;
       if (errorCountRef.current >= 5) {
         // Before giving up, check if the pipeline finished while we were disconnected
@@ -197,6 +202,7 @@ export function useRemixProgress(
     resetTimeout();
 
     return () => {
+      stopTicking();
       es.close();
       eventSourceRef.current = null;
       if (timeoutRef.current) clearTimeout(timeoutRef.current);

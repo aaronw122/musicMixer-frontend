@@ -100,6 +100,7 @@ export type AppAction =
   | { type: 'START_LISTENING' }
   | { type: 'START_PROCESSING'; progress: ProgressEvent }
   | { type: 'PROGRESS_EVENT'; event: ProgressEvent }
+  | { type: 'PROGRESS_TICK' }
   | { type: 'REMIX_READY'; explanation: string; warnings: string[]; usedFallback: boolean; keyWarning?: string }
   | { type: 'ERROR'; message: string; errorClass?: ErrorClass; failedSong?: FailedSong; source?: ClientErrorSource }
   | { type: 'RETRY' }
